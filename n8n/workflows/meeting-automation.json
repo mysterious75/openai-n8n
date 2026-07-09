@@ -2,7 +2,7 @@
   "name": "Meeting Automation - AI Summarizer",
   "nodes": [
     {
-      "name": "Zoom Transcript Webhook",
+      "name": "Webhook",
       "type": "n8n-nodes-base.webhook",
       "typeVersion": 2,
       "position": [
@@ -10,187 +10,103 @@
         300
       ],
       "parameters": {
-        "path": "meeting-transcript",
+        "path": "meeting-summarize",
         "options": {
-          "responseMode": "responseNode"
+          "responseMode": "lastNode"
         }
       }
     },
     {
-      "name": "OpenAI Meeting Summary",
-      "type": "n8n-nodes-base.openAi",
-      "typeVersion": 2,
+      "name": "AI Meeting Summarizer",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
       "position": [
-        460,
+        500,
         300
       ],
       "parameters": {
-        "model": "gpt-4o-mini",
-        "messages": {
-          "values": [
+        "method": "POST",
+        "url": "http://backend:8000/webhook/meeting-transcript",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
             {
-              "role": "system",
-              "content": "You are a meeting summarization AI. Analyze the transcript and return JSON with: title, summary (3-5 sentences), key_discussions (list), decisions (list), action_items (list of {owner, task, deadline}), follow_up (list), sentiment"
+              "name": "X-API-Key",
+              "value": "={{ $env.API_SECRET_KEY }}"
             },
             {
-              "role": "user",
-              "content": "=Meeting: {{ $json.body.title }}\nDuration: {{ $json.body.duration }}min\nParticipants: {{ $json.body.participants }}\n\nTranscript:\n{{ $json.body.transcript }}"
+              "name": "Content-Type",
+              "value": "application/json"
             }
           ]
         },
-        "options": {
-          "responseFormat": "json_object"
-        }
-      }
-    },
-    {
-      "name": "Create Notion Page",
-      "type": "n8n-nodes-base.notion",
-      "typeVersion": 2,
-      "position": [
-        680,
-        200
-      ],
-      "parameters": {
-        "resource": "page",
-        "operation": "create",
-        "databaseId": "{{ $env.NOTION_DATABASE_ID }}",
-        "title": "={{ $json.body.title || 'Meeting Notes' }} - {{ new Date().toISOString().split('T')[0] }}",
-        "properties": {
-          "values": [
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
             {
-              "key": "Summary",
-              "value": "={{ JSON.parse($node['OpenAI Meeting Summary'].json.output).summary }}"
+              "name": "transcript",
+              "value": "={{ $json.body.transcript }}"
             },
             {
-              "key": "Date",
-              "value": "={{ new Date().toISOString().split('T')[0] }}"
+              "name": "title",
+              "value": "={{ $json.body.title }}"
             },
             {
-              "key": "Status",
-              "value": "Done"
-            }
-          ]
-        },
-        "content": {
-          "values": [
+              "name": "participants",
+              "value": "={{ $json.body.participants }}"
+            },
             {
-              "type": "paragraph",
-              "text": "=## Meeting Summary\n\n{{ JSON.parse($node['OpenAI Meeting Summary'].json.output).summary }}\n\n## Key Discussions\n{{ JSON.parse($node['OpenAI Meeting Summary'].json.output).key_discussions.map(d => '- ' + d).join('\n') }}\n\n## Decisions\n{{ JSON.parse($node['OpenAI Meeting Summary'].json.output).decisions.map(d => '- ' + d).join('\n') }}\n\n## Action Items\n{{ JSON.parse($node['OpenAI Meeting Summary'].json.output).action_items.map(a => '- ' + a.task + ' (Owner: ' + a.owner + ')').join('\n') }}"
+              "name": "duration",
+              "value": "={{ $json.body.duration }}"
             }
           ]
         }
       }
     },
     {
-      "name": "Create Jira Tasks",
-      "type": "n8n-nodes-base.jira",
+      "name": "Response",
+      "type": "n8n-nodes-base.set",
       "typeVersion": 2,
       "position": [
-        680,
-        400
+        760,
+        300
       ],
       "parameters": {
-        "operation": "create",
-        "project": "{{ $env.JIRA_PROJECT_KEY }}",
-        "issueType": "Task",
-        "summary": "=AI Generated Task: {{ JSON.parse($node['OpenAI Meeting Summary'].json.output).action_items[0].task }}",
-        "description": "=Automatically created from meeting: {{ $json.body.title }}\n\nSource: AI Meeting Automation\nAction Item: {{ JSON.parse($node['OpenAI Meeting Summary'].json.output).action_items[0].task }}\nOwner: {{ JSON.parse($node['OpenAI Meeting Summary'].json.output).action_items[0].owner }}"
-      }
-    },
-    {
-      "name": "Email Meeting Summary",
-      "type": "n8n-nodes-base.emailSend",
-      "typeVersion": 1,
-      "position": [
-        680,
-        550
-      ],
-      "parameters": {
-        "fromEmail": "{{ $env.SMTP_USER }}",
-        "toEmail": "={{ $json.body.email || $env.SMTP_USER }}",
-        "ccList": "={{ $json.body.participants.join(',') }}",
-        "subject": "=Meeting Summary: {{ $json.body.title }}",
-        "text": "=Meeting Summary: {{ $json.body.title }}\n\n{{ JSON.parse($node['OpenAI Meeting Summary'].json.output).summary }}\n\nAction Items:\n{{ JSON.parse($node['OpenAI Meeting Summary'].json.output).action_items.map(a => '- ' + a.task + ' [' + a.owner + ']').join('\n') }}\n\nDecisions:\n{{ JSON.parse($node['OpenAI Meeting Summary'].json.output).decisions.map(d => '- ' + d).join('\n') }}",
+        "values": {
+          "string": [
+            {
+              "name": "status",
+              "value": "={{ $json.status }}"
+            },
+            {
+              "name": "summary",
+              "value": "={{ $json.summary }}"
+            }
+          ]
+        },
         "options": {}
-      }
-    },
-    {
-      "name": "Slack Summary",
-      "type": "n8n-nodes-base.slack",
-      "typeVersion": 2,
-      "position": [
-        680,
-        700
-      ],
-      "parameters": {
-        "channelId": "{{ $env.SLACK_CHANNEL }}",
-        "text": "=📋 Meeting Summary: {{ $json.body.title }}\n\nSummary: {{ JSON.parse($node['OpenAI Meeting Summary'].json.output).summary }}\n\nAction Items:\n{{ JSON.parse($node['OpenAI Meeting Summary'].json.output).action_items.map(a => '• ' + a.task + ' (' + a.owner + ')').join('\n') }}\n\nDecisions:\n{{ JSON.parse($node['OpenAI Meeting Summary'].json.output).decisions.map(d => '• ' + d).join('\n') }}"
-      }
-    },
-    {
-      "name": "Log to Sheets",
-      "type": "n8n-nodes-base.googleSheets",
-      "typeVersion": 4,
-      "position": [
-        680,
-        850
-      ],
-      "parameters": {
-        "operation": "append",
-        "sheetId": "{{ $env.GOOGLE_SHEET_ID }}",
-        "range": "Meetings!A:F",
-        "columns": {
-          "mappingMode": "defineBelow",
-          "value": [
-            "={{ $json.body.title }}",
-            "={{ $json.body.duration }}",
-            "={{ JSON.parse($node['OpenAI Meeting Summary'].json.output).summary.substring(0, 100) }}",
-            "={{ JSON.parse($node['OpenAI Meeting Summary'].json.output).action_items.length }}",
-            "={{ new Date().toISOString() }}",
-            "={{ JSON.parse($node['OpenAI Meeting Summary'].json.output).sentiment }}"
-          ]
-        }
       }
     }
   ],
   "connections": {
-    "Zoom Transcript Webhook": {
+    "Webhook": {
       "main": [
         [
           {
-            "node": "OpenAI Meeting Summary",
+            "node": "AI Meeting Summarizer",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "OpenAI Meeting Summary": {
+    "AI Meeting Summarizer": {
       "main": [
         [
           {
-            "node": "Create Notion Page",
-            "type": "main",
-            "index": 0
-          },
-          {
-            "node": "Create Jira Tasks",
-            "type": "main",
-            "index": 0
-          },
-          {
-            "node": "Email Meeting Summary",
-            "type": "main",
-            "index": 0
-          },
-          {
-            "node": "Slack Summary",
-            "type": "main",
-            "index": 0
-          },
-          {
-            "node": "Log to Sheets",
+            "node": "Response",
             "type": "main",
             "index": 0
           }
@@ -198,13 +114,5 @@
       ]
     }
   },
-  "settings": {
-    "executionOrder": "v1"
-  },
-  "staticData": null,
-  "tags": [
-    "meetings",
-    "automation",
-    "ai"
-  ]
+  "id": "a030d03c-088a-4db8-b37d-c5475cf9cda8"
 }

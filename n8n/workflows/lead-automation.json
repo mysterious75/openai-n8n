@@ -2,7 +2,7 @@
   "name": "Lead Automation - AI Qualification Pipeline",
   "nodes": [
     {
-      "name": "Website Form Webhook",
+      "name": "Webhook",
       "type": "n8n-nodes-base.webhook",
       "typeVersion": 2,
       "position": [
@@ -12,64 +12,17 @@
       "parameters": {
         "path": "lead-form",
         "options": {
-          "responseMode": "responseNode"
+          "responseMode": "lastNode"
         }
       }
     },
     {
-      "name": "OpenAI Lead Qualification",
-      "type": "n8n-nodes-base.openAi",
-      "typeVersion": 2,
-      "position": [
-        460,
-        300
-      ],
-      "parameters": {
-        "model": "gpt-4o-mini",
-        "messages": {
-          "values": [
-            {
-              "role": "system",
-              "content": "You are a B2B lead qualification AI. Analyze the lead data and return a JSON with: score (0-100), intent (purchase/partnership/demo/support/information), confidence (0-1), summary, recommended_action, personalized_reply, next_steps"
-            },
-            {
-              "role": "user",
-              "content": "Qualify this lead:\nName: {{ $json.body.name }}\nEmail: {{ $json.body.email }}\nCompany: {{ $json.body.company }}\nMessage: {{ $json.body.message }}"
-            }
-          ]
-        },
-        "options": {
-          "responseFormat": "json_object"
-        }
-      }
-    },
-    {
-      "name": "Qualified?",
-      "type": "n8n-nodes-base.if",
-      "typeVersion": 2,
-      "position": [
-        660,
-        300
-      ],
-      "parameters": {
-        "conditions": {
-          "string": [
-            {
-              "value1": "={{ JSON.parse($json.output).score }}",
-              "operation": "largerEqual",
-              "value2": 50
-            }
-          ]
-        }
-      }
-    },
-    {
-      "name": "Create CRM Contact",
+      "name": "AI Qualification",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4,
       "position": [
-        860,
-        200
+        500,
+        300
       ],
       "parameters": {
         "method": "POST",
@@ -81,7 +34,11 @@
           "parameters": [
             {
               "name": "X-API-Key",
-              "value": "{{ $env.API_SECRET_KEY }}"
+              "value": "={{ $env.API_SECRET_KEY }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
             }
           ]
         },
@@ -101,131 +58,75 @@
               "value": "={{ $json.body.company }}"
             },
             {
-              "name": "score",
-              "value": "={{ JSON.parse($node['OpenAI Lead Qualification'].json.output).score }}"
+              "name": "message",
+              "value": "={{ $json.body.message }}"
             },
             {
-              "name": "intent",
-              "value": "={{ JSON.parse($node['OpenAI Lead Qualification'].json.output).intent }}"
+              "name": "phone",
+              "value": "={{ $json.body.phone }}"
             }
           ]
         }
       }
     },
     {
-      "name": "Send Follow-up Email",
-      "type": "n8n-nodes-base.emailSend",
-      "typeVersion": 1,
-      "position": [
-        860,
-        400
-      ],
-      "parameters": {
-        "fromEmail": "{{ $env.SMTP_USER }}",
-        "toEmail": "={{ $json.body.email }}",
-        "subject": "=Thanks {{ $json.body.name }} for reaching out!",
-        "text": "={{ JSON.parse($node['OpenAI Lead Qualification'].json.output).personalized_reply }}",
-        "options": {}
-      }
-    },
-    {
-      "name": "Slack Notification",
-      "type": "n8n-nodes-base.slack",
+      "name": "Response",
+      "type": "n8n-nodes-base.set",
       "typeVersion": 2,
       "position": [
-        860,
-        550
+        760,
+        300
       ],
       "parameters": {
-        "channelId": "{{ $env.SLACK_CHANNEL }}",
-        "text": "=New qualified lead: {{ $json.body.name }} from {{ $json.body.company }}\nScore: {{ JSON.parse($node['OpenAI Lead Qualification'].json.output).score }}\nIntent: {{ JSON.parse($node['OpenAI Lead Qualification'].json.output).intent }}"
-      }
-    },
-    {
-      "name": "Google Sheets Log",
-      "type": "n8n-nodes-base.googleSheets",
-      "typeVersion": 4,
-      "position": [
-        860,
-        700
-      ],
-      "parameters": {
-        "operation": "append",
-        "sheetId": "{{ $env.GOOGLE_SHEET_ID }}",
-        "range": "Sheet1!A:E",
-        "columns": {
-          "mappingMode": "defineBelow",
-          "value": [
-            "={{ $json.body.name }}",
-            "={{ $json.body.email }}",
-            "={{ $json.body.company }}",
-            "={{ JSON.parse($node['OpenAI Lead Qualification'].json.output).score }}",
-            "={{ $json.body.message.substring(0, 50) }}"
+        "values": {
+          "string": [
+            {
+              "name": "status",
+              "value": "={{ $json.status }}"
+            },
+            {
+              "name": "lead_id",
+              "value": "={{ $json.lead_id }}"
+            },
+            {
+              "name": "score",
+              "value": "={{ $json.qualification.score }}"
+            },
+            {
+              "name": "intent",
+              "value": "={{ $json.qualification.intent }}"
+            },
+            {
+              "name": "summary",
+              "value": "={{ $json.qualification.summary }}"
+            },
+            {
+              "name": "reply",
+              "value": "={{ $json.qualification.personalized_reply }}"
+            }
           ]
-        }
+        },
+        "options": {}
       }
-    },
-    {
-      "name": "Disqualified Log",
-      "type": "n8n-nodes-base.noOp",
-      "typeVersion": 1,
-      "position": [
-        860,
-        100
-      ],
-      "parameters": {}
     }
   ],
   "connections": {
-    "Website Form Webhook": {
+    "Webhook": {
       "main": [
         [
           {
-            "node": "OpenAI Lead Qualification",
+            "node": "AI Qualification",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "OpenAI Lead Qualification": {
+    "AI Qualification": {
       "main": [
         [
           {
-            "node": "Qualified?",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Qualified?": {
-      "main": [
-        [
-          {
-            "node": "Create CRM Contact",
-            "type": "main",
-            "index": 0
-          },
-          {
-            "node": "Send Follow-up Email",
-            "type": "main",
-            "index": 0
-          },
-          {
-            "node": "Slack Notification",
-            "type": "main",
-            "index": 0
-          },
-          {
-            "node": "Google Sheets Log",
-            "type": "main",
-            "index": 0
-          }
-        ],
-        [
-          {
-            "node": "Disqualified Log",
+            "node": "Response",
             "type": "main",
             "index": 0
           }
@@ -233,13 +134,5 @@
       ]
     }
   },
-  "settings": {
-    "executionOrder": "v1"
-  },
-  "staticData": null,
-  "tags": [
-    "automation",
-    "leads",
-    "ai"
-  ]
+  "id": "926ff495-743a-4078-8dd1-92f2ee0be882"
 }

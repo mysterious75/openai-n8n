@@ -31,7 +31,7 @@ services:
     container_name: ai-automation-n8n
     restart: unless-stopped
     ports:
-      - "5678:5678"
+      - "5679:5678"
     volumes:
       - n8n_data:/home/node/.n8n
       - ./n8n/workflows:/backup/workflows
@@ -43,15 +43,18 @@ services:
       - N8N_HOST=localhost
       - N8N_PORT=5678
       - N8N_PROTOCOL=http
-      - WEBHOOK_URL=http://localhost:5678/
+      - WEBHOOK_URL=http://localhost:5679/
       - EXECUTIONS_DATA_PRUNE=true
       - EXECUTIONS_DATA_MAX_AGE=168
       - GENERIC_TIMEZONE=Asia/Kolkata
+      - API_SECRET_KEY=${API_SECRET_KEY}
+      - N8N_METRICS=false
+      - N8N_SKIP_WEBHOOK_DEREGISTRATION_SHUTDOWN=true
     networks:
       - automation-network
     depends_on:
       backend:
-        condition: service_started
+        condition: service_healthy
 
   postgres:
     image: postgres:16-alpine

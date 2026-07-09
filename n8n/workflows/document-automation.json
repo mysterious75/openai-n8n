@@ -1,8 +1,8 @@
 {
-  "name": "Document Automation - AI Processing Pipeline",
+  "name": "Document Automation - AI Processing",
   "nodes": [
     {
-      "name": "PDF Upload Webhook",
+      "name": "Webhook",
       "type": "n8n-nodes-base.webhook",
       "typeVersion": 2,
       "position": [
@@ -10,124 +10,35 @@
         300
       ],
       "parameters": {
-        "path": "document-upload",
+        "path": "document-process",
         "options": {
-          "responseMode": "responseNode",
-          "rawBody": true
+          "responseMode": "lastNode"
         }
       }
     },
     {
-      "name": "Save to Server",
-      "type": "n8n-nodes-base.writeBinaryFile",
-      "typeVersion": 1,
-      "position": [
-        440,
-        300
-      ],
-      "parameters": {
-        "fileName": "/data/uploads/{{ $json.body.filename || ('doc_' + Date.now() + '.pdf') }}",
-        "dataPropertyName": "body.file"
-      }
-    },
-    {
-      "name": "OpenAI Summarize",
-      "type": "n8n-nodes-base.openAi",
-      "typeVersion": 2,
-      "position": [
-        640,
-        300
-      ],
-      "parameters": {
-        "model": "gpt-4o-mini",
-        "messages": {
-          "values": [
-            {
-              "role": "system",
-              "content": "You are a document processing AI. Analyze the document content and return JSON with: summary (2-3 sentences), key_points (list of 5-10 points), action_items (list), entities (list of {type, value}), word_count"
-            },
-            {
-              "role": "user",
-              "content": "={{ $json.body.content || 'No text content provided' }}"
-            }
-          ]
-        },
-        "options": {
-          "responseFormat": "json_object"
-        }
-      }
-    },
-    {
-      "name": "Update Google Sheets",
-      "type": "n8n-nodes-base.googleSheets",
-      "typeVersion": 4,
-      "position": [
-        840,
-        200
-      ],
-      "parameters": {
-        "operation": "append",
-        "sheetId": "{{ $env.GOOGLE_SHEET_ID }}",
-        "range": "Documents!A:F",
-        "columns": {
-          "mappingMode": "defineBelow",
-          "value": [
-            "={{ $json.body.filename }}",
-            "={{ JSON.parse($node['OpenAI Summarize'].json.output).summary }}",
-            "={{ JSON.parse($node['OpenAI Summarize'].json.output).word_count }}",
-            "={{ new Date().toISOString() }}",
-            "completed",
-            "={{ JSON.parse($node['OpenAI Summarize'].json.output).key_points.join('; ') }}"
-          ]
-        }
-      }
-    },
-    {
-      "name": "Email Summary",
-      "type": "n8n-nodes-base.emailSend",
-      "typeVersion": 1,
-      "position": [
-        840,
-        400
-      ],
-      "parameters": {
-        "fromEmail": "{{ $env.SMTP_USER }}",
-        "toEmail": "={{ $json.body.email || $env.SMTP_USER }}",
-        "subject": "=Document Summary: {{ $json.body.filename }}",
-        "text": "=Document processed: {{ $json.body.filename }}\n\nSummary:\n{{ JSON.parse($node['OpenAI Summarize'].json.output).summary }}\n\nKey Points:\n{{ JSON.parse($node['OpenAI Summarize'].json.output).key_points.join('\n- ') }}\n\nAction Items:\n{{ JSON.parse($node['OpenAI Summarize'].json.output).action_items.join('\n- ') }}",
-        "options": {}
-      }
-    },
-    {
-      "name": "Slack Notification",
-      "type": "n8n-nodes-base.slack",
-      "typeVersion": 2,
-      "position": [
-        840,
-        550
-      ],
-      "parameters": {
-        "channelId": "{{ $env.SLACK_CHANNEL }}",
-        "text": "=📄 Document processed: {{ $json.body.filename }}\nWord count: {{ JSON.parse($node['OpenAI Summarize'].json.output).word_count }}\nKey points: {{ JSON.parse($node['OpenAI Summarize'].json.output).key_points.length }}"
-      }
-    },
-    {
-      "name": "Classify Document Type",
+      "name": "AI Document Processor",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4,
       "position": [
-        640,
-        450
+        500,
+        300
       ],
       "parameters": {
         "method": "POST",
-        "url": "http://backend:8000/agent/classify",
+        "url": "http://backend:8000/webhook/document-process",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
         "sendHeaders": true,
         "headerParameters": {
           "parameters": [
             {
               "name": "X-API-Key",
-              "value": "{{ $env.API_SECRET_KEY }}"
+              "value": "={{ $env.API_SECRET_KEY }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
             }
           ]
         },
@@ -135,61 +46,71 @@
         "bodyParameters": {
           "parameters": [
             {
-              "name": "query",
-              "value": "={{ $json.body.filename }}: {{ $json.body.content.substring(0, 500) }}"
+              "name": "title",
+              "value": "={{ $json.body.title }}"
             },
             {
-              "name": "agent_type",
-              "value": "document_processor"
+              "name": "content",
+              "value": "={{ $json.body.content }}"
+            },
+            {
+              "name": "doc_type",
+              "value": "={{ $json.body.doc_type }}"
             }
           ]
         }
       }
+    },
+    {
+      "name": "Response",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 2,
+      "position": [
+        760,
+        300
+      ],
+      "parameters": {
+        "values": {
+          "string": [
+            {
+              "name": "status",
+              "value": "={{ $json.status }}"
+            },
+            {
+              "name": "summary",
+              "value": "={{ $json.summary }}"
+            },
+            {
+              "name": "entities",
+              "value": "={{ $json.entities }}"
+            },
+            {
+              "name": "sentiment",
+              "value": "={{ $json.sentiment }}"
+            }
+          ]
+        },
+        "options": {}
+      }
     }
   ],
   "connections": {
-    "PDF Upload Webhook": {
+    "Webhook": {
       "main": [
         [
           {
-            "node": "Save to Server",
+            "node": "AI Document Processor",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Save to Server": {
+    "AI Document Processor": {
       "main": [
         [
           {
-            "node": "OpenAI Summarize",
-            "type": "main",
-            "index": 0
-          },
-          {
-            "node": "Classify Document Type",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "OpenAI Summarize": {
-      "main": [
-        [
-          {
-            "node": "Update Google Sheets",
-            "type": "main",
-            "index": 0
-          },
-          {
-            "node": "Email Summary",
-            "type": "main",
-            "index": 0
-          },
-          {
-            "node": "Slack Notification",
+            "node": "Response",
             "type": "main",
             "index": 0
           }
@@ -197,13 +118,5 @@
       ]
     }
   },
-  "settings": {
-    "executionOrder": "v1"
-  },
-  "staticData": null,
-  "tags": [
-    "documents",
-    "automation",
-    "ai"
-  ]
+  "id": "9325c895-f4dd-47d7-9ced-9e2710e66944"
 }

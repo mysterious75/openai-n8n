@@ -2,7 +2,9 @@ from fastapi import APIRouter, Depends, Request, HTTPException, BackgroundTasks
 from models.lead import Lead, LeadSource
 from agents.lead_qualifier import LeadQualifierAgent
 from agents.support_agent import SupportAgent
+from agents.document_processor import DocumentProcessorAgent
 from agents.meeting_summarizer import MeetingSummarizerAgent
+from agents.orchestrator import AgentOrchestrator
 from models.agent import AgentRequest, AgentType
 from services.email_service import EmailService
 from services.slack_service import SlackService
@@ -18,7 +20,9 @@ logger = get_logger(__name__)
 
 lead_qualifier = LeadQualifierAgent()
 support_agent = SupportAgent()
+doc_processor = DocumentProcessorAgent()
 meeting_summarizer = MeetingSummarizerAgent()
+orchestrator = AgentOrchestrator()
 email_service = EmailService()
 slack_service = SlackService()
 sheets_service = SheetsService()
@@ -102,6 +106,44 @@ async def webhook_meeting_transcript(
     return {
         "status": "success",
         "summary": result["summary"],
+    }
+
+
+@router.post("/document-process")
+async def webhook_document_process(
+    payload: dict,
+    authenticated: bool = Depends(verify_n8n_request),
+):
+    from models.document import Document, DocumentType, ProcessingStatus
+
+    document = Document(
+        filename=payload.get("title", "document.txt"),
+        type=DocumentType.TXT,
+        size_bytes=len(payload.get("content", "")),
+        content_type="text/plain",
+    )
+
+    result = await doc_processor.process_document(document, payload.get("content", ""))
+    return {
+        "status": "success",
+        "summary": result.summary,
+        "entities": result.entities,
+        "sentiment": result.sentiment,
+    }
+
+
+@router.post("/ai-agent")
+async def webhook_ai_agent(
+    payload: dict,
+    authenticated: bool = Depends(verify_n8n_request),
+):
+    results = await orchestrator.run_all_agents(
+        query=payload.get("query", ""),
+        context={"source": "n8n_webhook", "user_id": payload.get("user_id")},
+    )
+    return {
+        "status": "success",
+        "results": results,
     }
 
 
