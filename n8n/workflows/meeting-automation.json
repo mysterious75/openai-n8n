@@ -9,11 +9,12 @@
         240,
         300
       ],
+      "webhookId": "webhook-meeting-summarize-004",
       "parameters": {
         "path": "meeting-summarize",
-        "options": {
-          "responseMode": "lastNode"
-        }
+        "httpMethod": "POST",
+        "responseMode": "lastNode",
+        "options": {}
       }
     },
     {
@@ -27,8 +28,7 @@
       "parameters": {
         "method": "POST",
         "url": "http://backend:8000/webhook/meeting-transcript",
-        "authentication": "genericCredentialType",
-        "genericAuthType": "httpHeaderAuth",
+        "authentication": "none",
         "sendHeaders": true,
         "headerParameters": {
           "parameters": [

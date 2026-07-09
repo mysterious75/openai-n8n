@@ -1,127 +1,197 @@
-# AI Automation Hub — OpenAI + n8n
+# AI Automation MVP — n8n + OpenAI
 
-Production-grade AI-powered automation platform demonstrating **OpenAI API + n8n + FastAPI + Multi-Agent** orchestration for enterprise workflows.
+Production-grade AI automation platform demonstrating **n8n webhook orchestration → FastAPI backend agents → OpenRouter AI (GPT-4/Claude)** with 5 fully functional enterprise workflows, containerized on Docker.
 
 ## Architecture
 
 ```
-Triggers → n8n (orchestration) → FastAPI Backend (agents) → OpenAI (reasoning) → External Services
+Client HTTP POST → n8n Webhook (:5679) → FastAPI Backend (:8000) → OpenRouter AI Agents → JSON Response
 ```
+
+- n8n receives webhook requests, forwards to backend with API key auth
+- Backend agents process data via OpenRouter AI
+- Response returns through n8n's `responseMode: lastNode` (waits for AI completion)
 
 ## 5 Production Workflows
 
-### 1. Lead Automation Pipeline
-```
-Website Form → n8n → OpenAI Qualification → CRM → Email → Slack → Google Sheets
-```
-- AI lead scoring & intent detection
-- Personalized email generation
-- Multi-channel notification
-- CRM integration
-
-### 2. Customer Support Agent
-```
-Gmail/WhatsApp → n8n → OpenAI Intent → Draft Reply → Human Approval → Send
-```
-- Email trigger monitoring
-- Intent classification & urgency detection
-- Knowledge base search
-- Human-in-the-loop approval
-
-### 3. Document Automation
-```
-PDF Upload → n8n → OpenAI Summarize → Key Points → Email → Sheets → Slack
-```
-- Document processing & summarization
-- Entity extraction
-- Automated distribution
-
-### 4. Meeting Automation
-```
-Zoom Transcript → n8n → OpenAI Summary → Notion → Jira → Email → Slack
-```
-- AI transcript summarization
-- Action item extraction
-- Task creation (Notion/Jira)
-- Participant notification
-
-### 5. Multi-Agent AI Workflow
-```
-User Query → OpenAI Reasoning → Route → {Email, CRM, Search, Report} → Compile → Log
-```
-- Dynamic task planning
-- Multi-step execution
-- Tool selection & API calls
-- Report generation
+| # | Workflow | Webhook Path | Backend Endpoint |
+|---|----------|-------------|-----------------|
+| 1 | **Lead Qualification** — AI lead scoring, intent detection, personalized reply generation | `/webhook/lead-form` | `/webhook/lead-form` |
+| 2 | **Customer Support** — AI intent classification, knowledge base query, reply generation | `/webhook/support-query` | `/webhook/support-query` |
+| 3 | **Document Processing** — AI document analysis, entity extraction, sentiment detection | `/webhook/document-process` | `/webhook/document-process` |
+| 4 | **Meeting Summarizer** — AI transcript summarization, action item extraction | `/webhook/meeting-summarize` | `/webhook/meeting-transcript` |
+| 5 | **AI Orchestrator** — Multi-agent routing based on task type | `/webhook/ai-orchestrator` | `/webhook/ai-agent` |
 
 ## Tech Stack
 
 | Layer | Technology |
 |-------|-----------|
-| Orchestration | n8n |
+| Orchestration | n8n 2.22.6 |
 | Backend | FastAPI (Python 3.12) |
-| AI | OpenAI GPT-4o-mini |
+| AI | OpenRouter (free model auto-routing) |
 | Database | PostgreSQL 16 + Redis 7 |
-| Auth | API Key + JWT |
-| Logging | Structlog |
-| Deployment | Docker Compose |
+| Auth | X-API-Key (webhook signature verification) |
+| Containerization | Docker Compose |
 
 ## Quick Start
 
+### Prerequisites
+- Docker Desktop (Windows/Mac) or Docker Compose (Linux)
+
+### Setup
+
 ```bash
-git clone <repo>
-cd ai-automation-n8n
+# 1. Clone the repository
+git clone <repo-url>
+cd openai-n8n
+
+# 2. Configure environment
 cp .env.example .env
-# Edit .env with your OpenAI API key
+# Edit .env — set your OPENROUTER_API_KEY
+
+# 3. Start all services
 docker-compose up -d
+
+# 4. Wait for backend health check (~30s)
+#    Then n8n starts automatically
+
+# 5. Access services
+#    n8n UI:     http://localhost:5679
+#    Backend:    http://localhost:8000
+#    API Docs:   http://localhost:8000/docs
 ```
 
-- Backend: http://localhost:8000
-- n8n: http://localhost:5678
-- API Docs: http://localhost:8000/docs
+## Verify the MVP — Step by Step
 
-## API Overview
+### Method A: Webhook Test (No Browser Required)
 
-| Endpoint | Description |
-|----------|-------------|
-| `POST /leads/qualify` | AI lead qualification |
-| `POST /agent/chat` | AI agent chat |
-| `POST /agent/multi-agent` | Multi-step workflow |
-| `POST /documents/process` | Document AI processing |
-| `POST /webhook/lead-form` | n8n lead webhook |
-| `POST /webhook/support-query` | n8n support webhook |
+Test all 5 workflows using PowerShell/curl:
+
+```powershell
+# 1. Lead Qualification
+Invoke-WebRequest -Uri "http://localhost:5679/webhook/lead-form" -Method POST `
+  -Headers @{"Content-Type"="application/json"} `
+  -Body '{"name":"Test User","email":"test@example.com","company":"Acme Corp","phone":"+1-555-1234","message":"Looking for AI automation solutions"}' `
+  -TimeoutSec 90
+
+# Expected: 200 OK with JSON containing score, intent, personalized_reply
+```
+
+```powershell
+# 2. Customer Support
+Invoke-WebRequest -Uri "http://localhost:5679/webhook/support-query" -Method POST `
+  -Headers @{"Content-Type"="application/json"} `
+  -Body '{"name":"John","email":"john@test.com","query":"How do I reset my password?","priority":"high"}' `
+  -TimeoutSec 90
+```
+
+```powershell
+# 3. Document Processing
+Invoke-WebRequest -Uri "http://localhost:5679/webhook/document-process" -Method POST `
+  -Headers @{"Content-Type"="application/json"} `
+  -Body '{"name":"User","email":"u@test.com","title":"contract.txt","content":"This vendor agreement needs review for compliance."}' `
+  -TimeoutSec 90
+```
+
+```powershell
+# 4. Meeting Summarizer
+Invoke-WebRequest -Uri "http://localhost:5679/webhook/meeting-summarize" -Method POST `
+  -Headers @{"Content-Type"="application/json"} `
+  -Body '{"name":"User","email":"u@test.com","meeting_topic":"Sprint Planning","meeting_notes":"Discussed Q3 roadmap and sprint goals."}' `
+  -TimeoutSec 90
+```
+
+```powershell
+# 5. AI Orchestrator
+Invoke-WebRequest -Uri "http://localhost:5679/webhook/ai-orchestrator" -Method POST `
+  -Headers @{"Content-Type"="application/json"} `
+  -Body '{"name":"User","email":"u@test.com","task_type":"lead_qualification","input_data":{"name":"New Lead","email":"lead@test.com","company":"TestCorp","message":"Need AI solutions"}}' `
+  -TimeoutSec 90
+```
+
+**Expected response format** (all workflows return 200 OK with JSON):
+```json
+{
+  "status": "success",
+  "lead_id": "lead_1234567890",
+  "qualification": {
+    "score": 65,
+    "intent": "purchase",
+    "confidence": 0.7,
+    "summary": "Lead is exploring AI automation...",
+    "personalized_reply": "Hi there, thanks for reaching out!..."
+  }
+}
+```
+
+> **Note:** Response takes 30–60s (free OpenRouter model). Each workflow returns AI-generated content.
+
+### Method B: n8n Web UI
+
+1. Open **http://localhost:5679** in your browser
+2. Sign in (owner account created on first startup)
+3. Navigate to **Workflows** → 5 active workflows visible
+4. Click any workflow → visual node editor shows the pipeline
+5. Navigate to **Executions** → view successful/failed runs
+6. Click an execution → drill into node-level data
+
+![n8n Workflows Dashboard](docs/n8n_workflow_Capture.PNG)
+*5 active AI automation workflows in n8n*
+
+![n8n Executions View](docs/n8n_execution_Capture.PNG)
+*Successful execution history showing AI qualification pipeline*
+
+### Method C: Backend API Direct
+
+```bash
+# Test backend directly (requires X-API-Key header)
+curl -X POST http://localhost:8000/webhook/lead-form \
+  -H "Content-Type: application/json" \
+  -H "X-API-Key: your-api-secret-key" \
+  -d '{"name":"Test","email":"t@test.com","company":"C","message":"AI help"}'
+```
+
+View API documentation at http://localhost:8000/docs
+
+## Troubleshooting
+
+| Symptom | Cause | Fix |
+|---------|-------|-----|
+| Webhook returns "Workflow was started" instead of result | `responseMode` not set to `lastNode` | Re-import workflow via `n8n import:workflow` CLI |
+| HTTP Request node fails "Credentials not found" | `authentication` set to `genericCredentialType` with no credential | Set `authentication: "none"` in HTTP Request node |
+| "access to env vars denied" | n8n v2 blocks `$env` by default | Add `N8N_BLOCK_ENV_ACCESS_IN_NODE=false` to docker-compose |
+| Backend returns "ProcessingResult has no attribute" | Webhook endpoint accessing wrong model field | Fix attribute path in `api/webhook.py` |
+| AI returns empty response | Free OpenRouter model rate limit / timeout | Retry after 10s |
+| Database permission error (SQLITE_READONLY) | Windows Docker Desktop bind mount issue | Use bind mount instead of named volume for `./n8n/data` |
 
 ## Project Structure
 
 ```
 openai-n8n/
 ├── backend/
-│   ├── agents/          # AI agent implementations
+│   ├── agents/              # AI agent implementations
 │   │   ├── lead_qualifier.py
 │   │   ├── support_agent.py
 │   │   ├── document_processor.py
 │   │   ├── meeting_summarizer.py
 │   │   └── orchestrator.py
-│   ├── api/             # FastAPI endpoints
-│   │   ├── lead.py, agent.py, document.py, webhook.py
-│   ├── services/        # OpenAI, Email, Slack, CRM, Sheets
-│   ├── models/          # Pydantic models
-│   └── utils/           # Auth, Logging
+│   ├── api/                 # FastAPI route handlers
+│   │   └── webhook.py       # 6 webhook endpoints
+│   ├── models/              # Pydantic schemas
+│   ├── services/            # Email, Slack, Sheets integrations
+│   └── utils/               # Auth (API key verification), Logging
 ├── n8n/
-│   ├── workflows/       # 5 importable n8n workflows
-│   └── credentials/     # Credential templates
-├── docs/                # Architecture & Setup guides
-└── docker-compose.yml   # Full stack deployment
+│   ├── data/                # SQLite database (bind mount)
+│   ├── workflows/           # 5 importable workflow JSON files
+│   └── credentials/         # Credential templates
+├── docker-compose.yml       # Full stack: n8n + backend + postgres + redis
+└── .env.example             # Environment template
 ```
 
-## Job Fit Assessment
+## Security Notes
 
-| Requirement | Evidence |
-|-------------|----------|
-| ✅ n8n | 5 production workflows with multi-step orchestration |
-| ✅ OpenAI API | GPT-4o-mini integration, structured JSON, embeddings |
-| ✅ Python | FastAPI backend with async agents |
-| ✅ REST APIs | Full RESTful API design |
-| ✅ Webhooks | Bidirectional n8n ↔ Backend webhooks |
-| ✅ AI Automation | Multi-agent orchestrator, RAG, intent classification |
-| ✅ API Integrations | Gmail, Slack, Sheets, CRM, Notion, Jira, Zoom |
+- `.env` is in `.gitignore` — API keys never committed
+- Backend webhooks verify `X-API-Key` header before processing
+- n8n workflows send API key via header parameters
+- OpenRouter API key required in `.env` for AI functionality
+- Default `API_SECRET_KEY` and `JWT_SECRET` should be changed for production

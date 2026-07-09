@@ -9,11 +9,12 @@
         240,
         300
       ],
+      "webhookId": "webhook-support-query-002",
       "parameters": {
         "path": "support-query",
-        "options": {
-          "responseMode": "lastNode"
-        }
+        "httpMethod": "POST",
+        "responseMode": "lastNode",
+        "options": {}
       }
     },
     {
@@ -27,8 +28,7 @@
       "parameters": {
         "method": "POST",
         "url": "http://backend:8000/webhook/support-query",
-        "authentication": "genericCredentialType",
-        "genericAuthType": "httpHeaderAuth",
+        "authentication": "none",
         "sendHeaders": true,
         "headerParameters": {
           "parameters": [

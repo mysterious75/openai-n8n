@@ -9,7 +9,7 @@ from models.agent import AgentRequest, AgentType
 from services.email_service import EmailService
 from services.slack_service import SlackService
 from services.sheets_service import SheetsService
-from utils.auth import verify_webhook_signature, verify_n8n_request
+from utils.auth import verify_webhook_signature
 from utils.logger import get_logger
 import json
 import uuid
@@ -32,7 +32,7 @@ sheets_service = SheetsService()
 async def webhook_lead_form(
     payload: dict,
     background_tasks: BackgroundTasks,
-    authenticated: bool = Depends(verify_n8n_request),
+    authenticated: bool = Depends(verify_webhook_signature),
 ):
     lead = Lead(
         name=payload.get("name", "Unknown"),
@@ -67,7 +67,7 @@ async def webhook_lead_form(
 @router.post("/support-query")
 async def webhook_support_query(
     payload: dict,
-    authenticated: bool = Depends(verify_n8n_request),
+    authenticated: bool = Depends(verify_webhook_signature),
 ):
     request = AgentRequest(
         agent_type=AgentType.SUPPORT_AGENT,
@@ -94,7 +94,7 @@ async def webhook_support_query(
 @router.post("/meeting-transcript")
 async def webhook_meeting_transcript(
     payload: dict,
-    authenticated: bool = Depends(verify_n8n_request),
+    authenticated: bool = Depends(verify_webhook_signature),
 ):
     result = await meeting_summarizer.summarize_transcript(
         transcript=payload.get("transcript", ""),
@@ -112,7 +112,7 @@ async def webhook_meeting_transcript(
 @router.post("/document-process")
 async def webhook_document_process(
     payload: dict,
-    authenticated: bool = Depends(verify_n8n_request),
+    authenticated: bool = Depends(verify_webhook_signature),
 ):
     from models.document import Document, DocumentType, ProcessingStatus
 
@@ -127,30 +127,43 @@ async def webhook_document_process(
     return {
         "status": "success",
         "summary": result.summary,
-        "entities": result.entities,
-        "sentiment": result.sentiment,
+        "entities": result.summary.entities if result.summary else [],
+        "sentiment": result.summary.sentiment if result.summary else None,
     }
 
 
 @router.post("/ai-agent")
 async def webhook_ai_agent(
     payload: dict,
-    authenticated: bool = Depends(verify_n8n_request),
+    authenticated: bool = Depends(verify_webhook_signature),
 ):
-    results = await orchestrator.run_all_agents(
-        query=payload.get("query", ""),
+    agent_type_map = {
+        "lead_qualifier": AgentType.LEAD_QUALIFIER,
+        "support_agent": AgentType.SUPPORT_AGENT,
+        "document_processor": AgentType.DOCUMENT_PROCESSOR,
+        "meeting_summarizer": AgentType.MEETING_SUMMARIZER,
+        "general_assistant": AgentType.GENERAL_ASSISTANT,
+    }
+    task_type = payload.get("task_type", "general_assistant")
+    agent_type = agent_type_map.get(task_type, AgentType.GENERAL_ASSISTANT)
+    request = AgentRequest(
+        agent_type=agent_type,
+        query=payload.get("input_data", ""),
         context={"source": "n8n_webhook", "user_id": payload.get("user_id")},
     )
+    response = await orchestrator.run_multi_agent_workflow(request)
     return {
         "status": "success",
-        "results": results,
+        "session_id": response.session_id,
+        "answer": response.answer,
+        "steps": [s.model_dump() for s in response.steps],
     }
 
 
 @router.post("/n8n-callback")
 async def webhook_n8n_callback(
     payload: dict,
-    authenticated: bool = Depends(verify_n8n_request),
+    authenticated: bool = Depends(verify_webhook_signature),
 ):
     logger.info("n8n callback received", workflow=payload.get("workflow_id"))
     return {
