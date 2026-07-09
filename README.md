@@ -29,7 +29,7 @@ Client HTTP POST → n8n Webhook (:5679) → FastAPI Backend (:8000) → OpenRou
 | Orchestration | n8n 2.22.6 |
 | Backend | FastAPI (Python 3.12) |
 | AI | OpenRouter (free model auto-routing) |
-| Database | PostgreSQL 16 + Redis 7 |
+| Database | SQLite (backend) + PostgreSQL 16 + Redis 7 (available) |
 | Auth | X-API-Key (webhook signature verification) |
 | Containerization | Docker Compose |
 
@@ -56,7 +56,7 @@ docker-compose up -d
 #    Then n8n starts automatically
 
 # 5. Access services
-#    n8n UI:     http://localhost:5679
+#    n8n UI:     http://localhost:5679 (external port, maps to internal :5678)
 #    Backend:    http://localhost:8000
 #    API Docs:   http://localhost:8000/docs
 ```
@@ -195,3 +195,4 @@ openai-n8n/
 - n8n workflows send API key via header parameters
 - OpenRouter API key required in `.env` for AI functionality
 - Default `API_SECRET_KEY` and `JWT_SECRET` should be changed for production
+- Port 5679 is the **external** port; n8n runs on port **5678** internally (Docker mapping)
