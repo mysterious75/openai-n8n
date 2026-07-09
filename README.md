@@ -1,26 +1,32 @@
-# AI Automation MVP — n8n + OpenAI
+# AI Automation Hub — n8n + OpenAI
 
-Production-grade AI automation platform demonstrating **n8n webhook orchestration → FastAPI backend agents → OpenRouter AI (GPT-4/Claude)** with 5 fully functional enterprise workflows, containerized on Docker.
+Production-grade AI automation platform with **5 fully functional enterprise workflows** orchestrated through n8n, powered by a FastAPI backend with OpenRouter AI agents, fully containerized on Docker.
+
+---
 
 ## Architecture
 
 ```
-Client HTTP POST → n8n Webhook (:5679) → FastAPI Backend (:8000) → OpenRouter AI Agents → JSON Response
+Client HTTP POST → n8n Webhook (:5679) → FastAPI Backend (:8000) → OpenRouter AI → JSON Response
 ```
 
-- n8n receives webhook requests, forwards to backend with API key auth
-- Backend agents process data via OpenRouter AI
-- Response returns through n8n's `responseMode: lastNode` (waits for AI completion)
+- n8n receives webhook requests and forwards to the backend with API key authentication
+- Backend AI agents process and enrich data via OpenRouter (GPT-4/Claude/Llama)
+- Response flows back through n8n's `responseMode: lastNode` — waits for AI completion before replying
+
+---
 
 ## 5 Production Workflows
 
 | # | Workflow | Webhook Path | Backend Endpoint |
 |---|----------|-------------|-----------------|
-| 1 | **Lead Qualification** — AI lead scoring, intent detection, personalized reply generation | `/webhook/lead-form` | `/webhook/lead-form` |
-| 2 | **Customer Support** — AI intent classification, knowledge base query, reply generation | `/webhook/support-query` | `/webhook/support-query` |
-| 3 | **Document Processing** — AI document analysis, entity extraction, sentiment detection | `/webhook/document-process` | `/webhook/document-process` |
-| 4 | **Meeting Summarizer** — AI transcript summarization, action item extraction | `/webhook/meeting-summarize` | `/webhook/meeting-transcript` |
+| 1 | **Lead Qualification** — Lead scoring, intent detection, personalized reply generation | `/webhook/lead-form` | `/webhook/lead-form` |
+| 2 | **Customer Support** — Intent classification, knowledge base query, reply generation | `/webhook/support-query` | `/webhook/support-query` |
+| 3 | **Document Processing** — AI analysis, entity extraction, sentiment detection | `/webhook/document-process` | `/webhook/document-process` |
+| 4 | **Meeting Summarizer** — Transcript summarization, action item extraction | `/webhook/meeting-summarize` | `/webhook/meeting-transcript` |
 | 5 | **AI Orchestrator** — Multi-agent routing based on task type | `/webhook/ai-orchestrator` | `/webhook/ai-agent` |
+
+---
 
 ## Tech Stack
 
@@ -28,10 +34,12 @@ Client HTTP POST → n8n Webhook (:5679) → FastAPI Backend (:8000) → OpenRou
 |-------|-----------|
 | Orchestration | n8n 2.22.6 |
 | Backend | FastAPI (Python 3.12) |
-| AI | OpenRouter (free model auto-routing) |
-| Database | SQLite (backend) + PostgreSQL 16 + Redis 7 (available) |
-| Auth | X-API-Key (webhook signature verification) |
-| Containerization | Docker Compose |
+| AI | OpenRouter (auto-routes to GPT-4, Claude, Llama, etc.) |
+| Database | SQLite (default) / PostgreSQL 16 + Redis 7 (available) |
+| Auth | X-API-Key webhook verification |
+| Infrastructure | Docker Compose |
+
+---
 
 ## Quick Start
 
@@ -44,7 +52,7 @@ Client HTTP POST → n8n Webhook (:5679) → FastAPI Backend (:8000) → OpenRou
 **Option B — Manual (No Docker):**
 - Python 3.12+
 - Node.js 20+ & npm
-- n8n (install via `npm install -g n8n`)
+- `npm install -g n8n`
 - Redis 7+
 
 ---
@@ -53,7 +61,7 @@ Client HTTP POST → n8n Webhook (:5679) → FastAPI Backend (:8000) → OpenRou
 
 ```bash
 # 1. Clone the repository
-git clone <repo-url>
+git clone https://github.com/mysterious75/openai-n8n.git
 cd openai-n8n
 
 # 2. Configure environment
@@ -74,27 +82,27 @@ docker-compose up -d
 
 **What Docker Compose starts:**
 
-| Container | Service | Port | Purpose |
-|-----------|---------|------|---------|
-| `ai-automation-n8n` | n8n 2.22.6 | 5679 → 5678 | Workflow orchestration & webhooks |
-| `ai-automation-backend` | FastAPI | 8000 | Python AI agents & API |
-| `ai-automation-db` | PostgreSQL 16 | 5432 | Persistent storage (available) |
-| `ai-automation-redis` | Redis 7 | 6379 | Cache & queue (available) |
+| Container | Service | Port Mapping | Purpose |
+|-----------|---------|-------------|---------|
+| `ai-automation-n8n` | n8n 2.22.6 | `5679` → `5678` | Webhook orchestration |
+| `ai-automation-backend` | FastAPI | `8000` | Python AI agents |
+| `ai-automation-db` | PostgreSQL 16 | `5432` | Persistent storage |
+| `ai-automation-redis` | Redis 7 | `6379` | Caching and queue |
 
-**How Docker networking works:** All containers share a `ai-automation-network` bridge network. n8n reaches the backend via `http://backend:8000` (Docker DNS). The `.env` file is shared between containers via `env_file`.
+All containers share a `ai-automation-network` bridge. n8n reaches the backend via `http://backend:8000` (Docker DNS).
 
 ---
 
 ### Option B: Manual Setup (No Docker)
 
 ```bash
-# 1. Clone and enter
-git clone <repo-url>
+# 1. Clone the repository
+git clone https://github.com/mysterious75/openai-n8n.git
 cd openai-n8n
 
 # 2. Backend setup
 python -m venv venv
-source venv/bin/activate  # Windows: venv\Scripts\activate
+source venv/bin/activate          # Windows: venv\Scripts\activate
 cd backend
 pip install -r requirements.txt
 cp ../.env.example .env
@@ -108,45 +116,39 @@ npm install -g n8n
 n8n start --port=5678
 
 # 5. Import workflows into n8n
-#    Open n8n UI at http://localhost:5678
-#    Settings → Import → Select each JSON file from n8n/workflows/
-#    Or use CLI:
 n8n import:workflow --input=../n8n/workflows/lead-automation.json
 n8n import:workflow --input=../n8n/workflows/customer-support.json
 n8n import:workflow --input=../n8n/workflows/document-automation.json
 n8n import:workflow --input=../n8n/workflows/meeting-automation.json
 n8n import:workflow --input=../n8n/workflows/ai-agent-workflow.json
 
-# 6. Activate workflows (via n8n CLI or UI)
+# 6. Activate workflows
 n8n publish:workflow --id=<workflow-id>
 
-# 7. Ensure API_SECRET_KEY in .env matches what n8n workflows send
-#    Default: test-key-123 (for development only)
-
-# Access:
+# 7. Access services
 #    n8n UI:     http://localhost:5678
 #    Backend:    http://localhost:8000
 #    API Docs:   http://localhost:8000/docs
 ```
 
-**Important for manual setup:**
-- n8n workflows are configured to call backend at `http://backend:8000` (Docker hostname). For local setup, change this to `http://localhost:8000` in each workflow's HTTP Request node URL.
-- The 5 workflow JSON files are in `n8n/workflows/`. Each file includes the full node configuration.
-- n8n v2.22.6 requires `N8N_BLOCK_ENV_ACCESS_IN_NODE=false` environment variable for `$env` access in expressions. Set this before starting n8n:
-  ```bash
-  # Windows PowerShell
-  $env:N8N_BLOCK_ENV_ACCESS_IN_NODE="false"
-  n8n start --port=5678
-  
-  # Linux/Mac
-  N8N_BLOCK_ENV_ACCESS_IN_NODE=false n8n start --port=5678
-  ```
+**Important notes for manual setup:**
+- Backend URL in n8n workflows is `http://backend:8000` (Docker hostname). Change to `http://localhost:8000` in each HTTP Request node for local use.
+- Set `N8N_BLOCK_ENV_ACCESS_IN_NODE=false` before starting n8n for `$env` access:
 
-## Verify the MVP — Step by Step
+```bash
+# Windows PowerShell
+$env:N8N_BLOCK_ENV_ACCESS_IN_NODE="false"
+n8n start --port=5678
 
-### Method A: Webhook Test (No Browser Required)
+# Linux / Mac
+N8N_BLOCK_ENV_ACCESS_IN_NODE=false n8n start --port=5678
+```
 
-Test all 5 workflows using PowerShell/curl:
+---
+
+## Verify the MVP
+
+### Method A: Webhook Test (No Browser)
 
 ```powershell
 # 1. Lead Qualification
@@ -155,34 +157,24 @@ Invoke-WebRequest -Uri "http://localhost:5679/webhook/lead-form" -Method POST `
   -Body '{"name":"Test User","email":"test@example.com","company":"Acme Corp","phone":"+1-555-1234","message":"Looking for AI automation solutions"}' `
   -TimeoutSec 90
 
-# Expected: 200 OK with JSON containing score, intent, personalized_reply
-```
-
-```powershell
 # 2. Customer Support
 Invoke-WebRequest -Uri "http://localhost:5679/webhook/support-query" -Method POST `
   -Headers @{"Content-Type"="application/json"} `
   -Body '{"name":"John","email":"john@test.com","query":"How do I reset my password?","priority":"high"}' `
   -TimeoutSec 90
-```
 
-```powershell
 # 3. Document Processing
 Invoke-WebRequest -Uri "http://localhost:5679/webhook/document-process" -Method POST `
   -Headers @{"Content-Type"="application/json"} `
   -Body '{"name":"User","email":"u@test.com","title":"contract.txt","content":"This vendor agreement needs review for compliance."}' `
   -TimeoutSec 90
-```
 
-```powershell
 # 4. Meeting Summarizer
 Invoke-WebRequest -Uri "http://localhost:5679/webhook/meeting-summarize" -Method POST `
   -Headers @{"Content-Type"="application/json"} `
   -Body '{"name":"User","email":"u@test.com","meeting_topic":"Sprint Planning","meeting_notes":"Discussed Q3 roadmap and sprint goals."}' `
   -TimeoutSec 90
-```
 
-```powershell
 # 5. AI Orchestrator
 Invoke-WebRequest -Uri "http://localhost:5679/webhook/ai-orchestrator" -Method POST `
   -Headers @{"Content-Type"="application/json"} `
@@ -190,7 +182,8 @@ Invoke-WebRequest -Uri "http://localhost:5679/webhook/ai-orchestrator" -Method P
   -TimeoutSec 90
 ```
 
-**Expected response format** (all workflows return 200 OK with JSON):
+**Expected response** (all workflows return 200 OK):
+
 ```json
 {
   "status": "success",
@@ -199,81 +192,91 @@ Invoke-WebRequest -Uri "http://localhost:5679/webhook/ai-orchestrator" -Method P
     "score": 65,
     "intent": "purchase",
     "confidence": 0.7,
-    "summary": "Lead is exploring AI automation...",
+    "summary": "Lead is exploring AI automation solutions...",
     "personalized_reply": "Hi there, thanks for reaching out!..."
   }
 }
 ```
 
-> **Note:** Response takes 30–60s (free OpenRouter model). Each workflow returns AI-generated content.
+Response time is typically 30–60 seconds (free OpenRouter model). Each workflow returns AI-generated content.
+
+---
 
 ### Method B: n8n Web UI
 
 1. Open **http://localhost:5679** in your browser
-2. Sign in (owner account created on first startup)
-3. Navigate to **Workflows** → 5 active workflows visible
-4. Click any workflow → visual node editor shows the pipeline
-5. Navigate to **Executions** → view successful/failed runs
-6. Click an execution → drill into node-level data
+2. Sign in with your owner account (created on first startup)
+3. Navigate to **Workflows** — 5 active workflows are visible
+4. Click any workflow to view the visual node editor
+5. Navigate to **Executions** to view run history
+6. Click an execution to drill into node-level data
 
 ![n8n Workflows Dashboard](docs/n8n_workflow_Capture.PNG)
 *5 active AI automation workflows in n8n*
 
 ![n8n Executions View](docs/n8n_execution_Capture.PNG)
-*Successful execution history showing AI qualification pipeline*
+*Successful execution history showing the AI qualification pipeline*
+
+---
 
 ### Method C: Backend API Direct
 
 ```bash
-# Test backend directly (requires X-API-Key header)
 curl -X POST http://localhost:8000/webhook/lead-form \
   -H "Content-Type: application/json" \
   -H "X-API-Key: your-api-secret-key" \
   -d '{"name":"Test","email":"t@test.com","company":"C","message":"AI help"}'
 ```
 
-View API documentation at http://localhost:8000/docs
+API documentation is available at **http://localhost:8000/docs** (Swagger UI).
+
+---
 
 ## Troubleshooting
 
 | Symptom | Cause | Fix |
 |---------|-------|-----|
-| Webhook returns "Workflow was started" instead of result | `responseMode` not set to `lastNode` | Re-import workflow via `n8n import:workflow` CLI |
-| HTTP Request node fails "Credentials not found" | `authentication` set to `genericCredentialType` with no credential | Set `authentication: "none"` in HTTP Request node |
-| "access to env vars denied" | n8n v2 blocks `$env` by default | Add `N8N_BLOCK_ENV_ACCESS_IN_NODE=false` to docker-compose |
-| Backend returns "ProcessingResult has no attribute" | Webhook endpoint accessing wrong model field | Fix attribute path in `api/webhook.py` |
-| AI returns empty response | Free OpenRouter model rate limit / timeout | Retry after 10s |
-| Database permission error (SQLITE_READONLY) | Windows Docker Desktop bind mount issue | Use bind mount instead of named volume for `./n8n/data` |
+| Webhook returns "Workflow was started" instead of result | `responseMode` not set to `lastNode` | Re-import workflow via `n8n import:workflow` |
+| HTTP Request node: "Credentials not found" | `authentication` set to `genericCredentialType` without a credential | Change to `authentication: "none"` in the HTTP Request node |
+| Expression error: "access to env vars denied" | n8n v2 blocks `$env` in expressions by default | Set `N8N_BLOCK_ENV_ACCESS_IN_NODE=false` |
+| Backend 500: "ProcessingResult has no attribute" | Webhook endpoint references a missing model field | Correct the attribute path in `api/webhook.py` |
+| AI returns empty response | Free OpenRouter model rate limit or timeout | Retry after a few seconds |
+| `SQLITE_READONLY` database error | Bind mount permissions issue on Windows Docker Desktop | Use a bind mount instead of a named volume for `./n8n/data` |
+
+---
 
 ## Project Structure
 
 ```
 openai-n8n/
 ├── backend/
-│   ├── agents/              # AI agent implementations
+│   ├── agents/               # AI agent implementations
 │   │   ├── lead_qualifier.py
 │   │   ├── support_agent.py
 │   │   ├── document_processor.py
 │   │   ├── meeting_summarizer.py
 │   │   └── orchestrator.py
-│   ├── api/                 # FastAPI route handlers
-│   │   └── webhook.py       # 6 webhook endpoints
-│   ├── models/              # Pydantic schemas
-│   ├── services/            # Email, Slack, Sheets integrations
-│   └── utils/               # Auth (API key verification), Logging
+│   ├── api/                  # FastAPI route handlers
+│   │   └── webhook.py        # 6 webhook endpoints
+│   ├── models/               # Pydantic schemas
+│   ├── services/             # Email, Slack, Sheets integrations
+│   └── utils/                # Auth, logging utilities
 ├── n8n/
-│   ├── data/                # SQLite database (bind mount)
-│   ├── workflows/           # 5 importable workflow JSON files
-│   └── credentials/         # Credential templates
-├── docker-compose.yml       # Full stack: n8n + backend + postgres + redis
-└── .env.example             # Environment template
+│   ├── data/                 # SQLite database (bind mount)
+│   ├── workflows/            # 5 importable workflow JSON files
+│   └── credentials/          # Credential templates
+├── docs/                     # Screenshots and documentation
+├── docker-compose.yml        # Full stack orchestration
+└── .env.example              # Environment configuration template
 ```
+
+---
 
 ## Security Notes
 
-- `.env` is in `.gitignore` — API keys never committed
-- Backend webhooks verify `X-API-Key` header before processing
-- n8n workflows send API key via header parameters
-- OpenRouter API key required in `.env` for AI functionality
-- Default `API_SECRET_KEY` and `JWT_SECRET` should be changed for production
-- Port 5679 is the **external** port; n8n runs on port **5678** internally (Docker mapping)
+- `.env` is listed in `.gitignore` — API keys are never committed to version control
+- All backend webhook endpoints verify the `X-API-Key` header before processing requests
+- n8n workflows transmit the API key securely through HTTP header parameters
+- An OpenRouter (or OpenAI) API key is required in `.env` for AI functionality
+- Default credentials (`API_SECRET_KEY`, `JWT_SECRET`) should be changed before production use
+- Port `5679` is the external Docker mapping; n8n runs internally on port `5678`
