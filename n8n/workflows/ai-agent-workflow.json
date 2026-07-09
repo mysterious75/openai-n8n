@@ -1,0 +1,389 @@
+{
+  "name": "AI Agent - Multi-Step Autonomous Workflow",
+  "nodes": [
+    {
+      "name": "AI Agent Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        240,
+        300
+      ],
+      "parameters": {
+        "path": "ai-agent",
+        "options": {
+          "responseMode": "responseNode"
+        }
+      }
+    },
+    {
+      "name": "Step 1: OpenAI Reasoning",
+      "type": "n8n-nodes-base.openAi",
+      "typeVersion": 2,
+      "position": [
+        460,
+        300
+      ],
+      "parameters": {
+        "model": "gpt-4o-mini",
+        "messages": {
+          "values": [
+            {
+              "role": "system",
+              "content": "You are an AI agent that plans and executes tasks. Analyze the user request and create a step-by-step plan. Return JSON with: task_analysis, steps (list of {step, action, api_needed, params}), required_tools (list), estimated_steps"
+            },
+            {
+              "role": "user",
+              "content": "={{ $json.body.query || $json.body.message }}\n\nContext: {{ JSON.stringify($json.body.context) }}"
+            }
+          ]
+        },
+        "options": {
+          "responseFormat": "json_object"
+        }
+      }
+    },
+    {
+      "name": "Step 2: Route by Action",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 2,
+      "position": [
+        660,
+        300
+      ],
+      "parameters": {
+        "dataType": "string",
+        "value1": "={{ JSON.parse($node['Step 1: OpenAI Reasoning'].json.output).steps[0].action }}",
+        "options": {
+          "mode": "expression"
+        },
+        "parameters": {
+          "options": [
+            {
+              "name": "email",
+              "value": "email"
+            },
+            {
+              "name": "crm",
+              "value": "crm"
+            },
+            {
+              "name": "search",
+              "value": "search"
+            },
+            {
+              "name": "report",
+              "value": "report"
+            },
+            {
+              "name": "default",
+              "value": "default"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "Send Email Action",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 1,
+      "position": [
+        860,
+        150
+      ],
+      "parameters": {
+        "fromEmail": "{{ $env.SMTP_USER }}",
+        "toEmail": "={{ $json.body.email || $json.body.context.email }}",
+        "subject": "={{ JSON.parse($node['Step 1: OpenAI Reasoning'].json.output).steps[0].params.subject || 'AI Agent Update' }}",
+        "text": "={{ JSON.parse($node['Step 1: OpenAI Reasoning'].json.output).steps[0].params.body }}",
+        "options": {}
+      }
+    },
+    {
+      "name": "Update CRM Action",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [
+        860,
+        300
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://backend:8000/webhook/lead-form",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-API-Key",
+              "value": "{{ $env.API_SECRET_KEY }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "name",
+              "value": "={{ $json.body.name }}"
+            },
+            {
+              "name": "email",
+              "value": "={{ $json.body.email }}"
+            },
+            {
+              "name": "message",
+              "value": "={{ $json.body.query || $json.body.message }}"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "Search Action",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [
+        860,
+        450
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "=https://api.duckduckgo.com/?q={{ URLEncode(JSON.parse($node['Step 1: OpenAI Reasoning'].json.output).steps[0].params.query) }}&format=json",
+        "options": {}
+      }
+    },
+    {
+      "name": "Generate Report",
+      "type": "n8n-nodes-base.openAi",
+      "typeVersion": 2,
+      "position": [
+        860,
+        600
+      ],
+      "parameters": {
+        "model": "gpt-4o-mini",
+        "messages": {
+          "values": [
+            {
+              "role": "system",
+              "content": "Generate a comprehensive report based on the data. Return JSON with: title, executive_summary, findings (list), recommendations (list), conclusion"
+            },
+            {
+              "role": "user",
+              "content": "=Generate report for: {{ $json.body.query }}\n\nAvailable data: {{ JSON.stringify($json.body.context) }}"
+            }
+          ]
+        },
+        "options": {
+          "responseFormat": "json_object"
+        }
+      }
+    },
+    {
+      "name": "Step 3: Compile Final Response",
+      "type": "n8n-nodes-base.openAi",
+      "typeVersion": 2,
+      "position": [
+        1060,
+        300
+      ],
+      "parameters": {
+        "model": "gpt-4o-mini",
+        "messages": {
+          "values": [
+            {
+              "role": "system",
+              "content": "Compile the results of all executed steps into a clear, concise final response for the user. Include what was done, results, and any next steps."
+            },
+            {
+              "role": "user",
+              "content": "=Original request: {{ $json.body.query }}\n\nExecution results: {{ JSON.stringify($node['Step 1: OpenAI Reasoning'].json.output) }}"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "Log to Slack",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2,
+      "position": [
+        1060,
+        500
+      ],
+      "parameters": {
+        "channelId": "{{ $env.SLACK_CHANNEL }}",
+        "text": "=🤖 AI Agent executed: {{ $json.body.query.substring(0, 100) }}\nPlan: {{ JSON.stringify(JSON.parse($node['Step 1: OpenAI Reasoning'].json.output).steps.map(s => s.action)) }}\nCompleted: {{ new Date().toISOString() }}"
+      }
+    },
+    {
+      "name": "Log to Notion",
+      "type": "n8n-nodes-base.notion",
+      "typeVersion": 2,
+      "position": [
+        1060,
+        650
+      ],
+      "parameters": {
+        "resource": "page",
+        "operation": "create",
+        "databaseId": "{{ $env.NOTION_DATABASE_ID }}",
+        "title": "=AI Agent Log - {{ new Date().toISOString() }}",
+        "properties": {
+          "values": [
+            {
+              "key": "Summary",
+              "value": "={{ $json.body.query.substring(0, 200) }}"
+            },
+            {
+              "key": "Date",
+              "value": "={{ new Date().toISOString().split('T')[0] }}"
+            }
+          ]
+        },
+        "content": {
+          "values": [
+            {
+              "type": "paragraph",
+              "text": "=## AI Agent Execution Log\n\n**Query:** {{ $json.body.query }}\n\n**Plan:** {{ JSON.stringify(JSON.parse($node['Step 1: OpenAI Reasoning'].json.output).steps) }}\n\n**Final Response:** {{ $node['Step 3: Compile Final Response'].json.output }}"
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "connections": {
+    "AI Agent Webhook": {
+      "main": [
+        [
+          {
+            "node": "Step 1: OpenAI Reasoning",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Step 1: OpenAI Reasoning": {
+      "main": [
+        [
+          {
+            "node": "Step 2: Route by Action",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Step 2: Route by Action": {
+      "main": [
+        [
+          {
+            "node": "Send Email Action",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Update CRM Action",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Search Action",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Generate Report",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send Email Action",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Email Action": {
+      "main": [
+        [
+          {
+            "node": "Step 3: Compile Final Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update CRM Action": {
+      "main": [
+        [
+          {
+            "node": "Step 3: Compile Final Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Search Action": {
+      "main": [
+        [
+          {
+            "node": "Step 3: Compile Final Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate Report": {
+      "main": [
+        [
+          {
+            "node": "Step 3: Compile Final Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Step 3: Compile Final Response": {
+      "main": [
+        [
+          {
+            "node": "Log to Slack",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Log to Notion",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "tags": [
+    "ai-agent",
+    "multi-step",
+    "automation"
+  ]
+}

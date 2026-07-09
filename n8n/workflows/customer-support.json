@@ -1,0 +1,291 @@
+{
+  "name": "Customer Support Agent - AI Reply",
+  "nodes": [
+    {
+      "name": "Gmail Trigger",
+      "type": "n8n-nodes-base.emailReadImap",
+      "typeVersion": 1,
+      "position": [
+        240,
+        300
+      ],
+      "parameters": {
+        "criteria": "UNSEEN",
+        "folder": "INBOX",
+        "options": {
+          "onlyBody": true
+        }
+      }
+    },
+    {
+      "name": "OpenAI Intent Classification",
+      "type": "n8n-nodes-base.openAi",
+      "typeVersion": 2,
+      "position": [
+        460,
+        300
+      ],
+      "parameters": {
+        "model": "gpt-4o-mini",
+        "messages": {
+          "values": [
+            {
+              "role": "system",
+              "content": "Classify this support query. Return JSON with: intent (support/billing/feature_request/bug/other), urgency (low/medium/high/critical), sentiment (positive/neutral/negative), category, summary"
+            },
+            {
+              "role": "user",
+              "content": "={{ $json.text }}"
+            }
+          ]
+        },
+        "options": {
+          "responseFormat": "json_object"
+        }
+      }
+    },
+    {
+      "name": "OpenAI Draft Reply",
+      "type": "n8n-nodes-base.openAi",
+      "typeVersion": 2,
+      "position": [
+        660,
+        300
+      ],
+      "parameters": {
+        "model": "gpt-4o-mini",
+        "messages": {
+          "values": [
+            {
+              "role": "system",
+              "content": "You are a professional customer support agent. Draft a helpful, empathetic reply. Be concise and address the issue directly. If you need more info, ask. Include a clear subject line prefixed with SUBJECT:."
+            },
+            {
+              "role": "user",
+              "content": "={{ $json.text }}"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "Human Approval",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1,
+      "position": [
+        860,
+        300
+      ],
+      "parameters": {
+        "resume": "webhook",
+        "options": {
+          "webhookSuffix": "={{ $json.id || $node['Gmail Trigger'].json.id }}"
+        },
+        "limitTo": "1h"
+      }
+    },
+    {
+      "name": "Send Reply",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 1,
+      "position": [
+        1060,
+        300
+      ],
+      "parameters": {
+        "fromEmail": "{{ $env.SMTP_USER }}",
+        "toEmail": "={{ $json.from }}",
+        "subject": "={{ $json.subject }}",
+        "text": "={{ JSON.parse($node['OpenAI Draft Reply'].json.output).choices[0].message.content }}",
+        "options": {}
+      }
+    },
+    {
+      "name": "Knowledge Base Search",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [
+        660,
+        450
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://backend:8000/agent/classify",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-API-Key",
+              "value": "{{ $env.API_SECRET_KEY }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "query",
+              "value": "={{ $json.text }}"
+            },
+            {
+              "name": "agent_type",
+              "value": "support_agent"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "Slack Alert (Urgent)",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2,
+      "position": [
+        860,
+        450
+      ],
+      "parameters": {
+        "channelId": "{{ $env.SLACK_CHANNEL }}",
+        "text": "=🚨 Urgent support query from {{ $json.from }}\nIntent: {{ JSON.parse($node['OpenAI Intent Classification'].json.output).intent }}\nQuery: {{ $json.text.substring(0, 200) }}"
+      }
+    },
+    {
+      "name": "Urgency Check",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        660,
+        150
+      ],
+      "parameters": {
+        "conditions": {
+          "string": [
+            {
+              "value1": "={{ JSON.parse($node['OpenAI Intent Classification'].json.output).urgency }}",
+              "operation": "equal",
+              "value2": "critical"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "Log to Sheet",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [
+        1060,
+        450
+      ],
+      "parameters": {
+        "operation": "append",
+        "sheetId": "{{ $env.GOOGLE_SHEET_ID }}",
+        "range": "Support!A:F",
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": [
+            "={{ $json.from }}",
+            "={{ $json.subject }}",
+            "={{ JSON.parse($node['OpenAI Intent Classification'].json.output).intent }}",
+            "={{ JSON.parse($node['OpenAI Intent Classification'].json.output).urgency }}",
+            "={{ JSON.parse($node['OpenAI Intent Classification'].json.output).sentiment }}",
+            "={{ new Date().toISOString() }}"
+          ]
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Gmail Trigger": {
+      "main": [
+        [
+          {
+            "node": "OpenAI Intent Classification",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI Intent Classification": {
+      "main": [
+        [
+          {
+            "node": "Urgency Check",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Urgency Check": {
+      "main": [
+        [
+          {
+            "node": "OpenAI Draft Reply",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "OpenAI Draft Reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI Draft Reply": {
+      "main": [
+        [
+          {
+            "node": "Human Approval",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Knowledge Base Search",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Knowledge Base Search": {
+      "main": [
+        [
+          {
+            "node": "Slack Alert (Urgent)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Human Approval": {
+      "main": [
+        [
+          {
+            "node": "Send Reply",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Log to Sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "tags": [
+    "support",
+    "ai",
+    "email"
+  ]
+}
