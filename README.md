@@ -36,9 +36,20 @@ Client HTTP POST → n8n Webhook (:5679) → FastAPI Backend (:8000) → OpenRou
 ## Quick Start
 
 ### Prerequisites
-- Docker Desktop (Windows/Mac) or Docker Compose (Linux)
 
-### Setup
+**Option A — Docker (Recommended):**
+- Docker Desktop (Windows/Mac) or Docker Compose (Linux)
+- Git
+
+**Option B — Manual (No Docker):**
+- Python 3.12+
+- Node.js 20+ & npm
+- n8n (install via `npm install -g n8n`)
+- Redis 7+
+
+---
+
+### Option A: Docker Setup (Recommended)
 
 ```bash
 # 1. Clone the repository
@@ -60,6 +71,76 @@ docker-compose up -d
 #    Backend:    http://localhost:8000
 #    API Docs:   http://localhost:8000/docs
 ```
+
+**What Docker Compose starts:**
+
+| Container | Service | Port | Purpose |
+|-----------|---------|------|---------|
+| `ai-automation-n8n` | n8n 2.22.6 | 5679 → 5678 | Workflow orchestration & webhooks |
+| `ai-automation-backend` | FastAPI | 8000 | Python AI agents & API |
+| `ai-automation-db` | PostgreSQL 16 | 5432 | Persistent storage (available) |
+| `ai-automation-redis` | Redis 7 | 6379 | Cache & queue (available) |
+
+**How Docker networking works:** All containers share a `ai-automation-network` bridge network. n8n reaches the backend via `http://backend:8000` (Docker DNS). The `.env` file is shared between containers via `env_file`.
+
+---
+
+### Option B: Manual Setup (No Docker)
+
+```bash
+# 1. Clone and enter
+git clone <repo-url>
+cd openai-n8n
+
+# 2. Backend setup
+python -m venv venv
+source venv/bin/activate  # Windows: venv\Scripts\activate
+cd backend
+pip install -r requirements.txt
+cp ../.env.example .env
+# Edit .env — set your OPENROUTER_API_KEY
+
+# 3. Start backend
+uvicorn main:app --host 0.0.0.0 --port 8000 --reload
+
+# 4. n8n setup (new terminal)
+npm install -g n8n
+n8n start --port=5678
+
+# 5. Import workflows into n8n
+#    Open n8n UI at http://localhost:5678
+#    Settings → Import → Select each JSON file from n8n/workflows/
+#    Or use CLI:
+n8n import:workflow --input=../n8n/workflows/lead-automation.json
+n8n import:workflow --input=../n8n/workflows/customer-support.json
+n8n import:workflow --input=../n8n/workflows/document-automation.json
+n8n import:workflow --input=../n8n/workflows/meeting-automation.json
+n8n import:workflow --input=../n8n/workflows/ai-agent-workflow.json
+
+# 6. Activate workflows (via n8n CLI or UI)
+n8n publish:workflow --id=<workflow-id>
+
+# 7. Ensure API_SECRET_KEY in .env matches what n8n workflows send
+#    Default: test-key-123 (for development only)
+
+# Access:
+#    n8n UI:     http://localhost:5678
+#    Backend:    http://localhost:8000
+#    API Docs:   http://localhost:8000/docs
+```
+
+**Important for manual setup:**
+- n8n workflows are configured to call backend at `http://backend:8000` (Docker hostname). For local setup, change this to `http://localhost:8000` in each workflow's HTTP Request node URL.
+- The 5 workflow JSON files are in `n8n/workflows/`. Each file includes the full node configuration.
+- n8n v2.22.6 requires `N8N_BLOCK_ENV_ACCESS_IN_NODE=false` environment variable for `$env` access in expressions. Set this before starting n8n:
+  ```bash
+  # Windows PowerShell
+  $env:N8N_BLOCK_ENV_ACCESS_IN_NODE="false"
+  n8n start --port=5678
+  
+  # Linux/Mac
+  N8N_BLOCK_ENV_ACCESS_IN_NODE=false n8n start --port=5678
+  ```
 
 ## Verify the MVP — Step by Step
 
